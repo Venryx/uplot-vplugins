@@ -64,9 +64,18 @@ export function ConvertPosIndicatorToContextPoint(pos, chart, context, defaultSc
 export class AnnotationsPlugin {
     constructor(options) {
         this.hooks = {
+            drawClear: (u) => {
+                const annotationsForThisStage = this.options.annotations.filter(a => a.drawStage == "afterClear");
+                if (annotationsForThisStage.length == 0)
+                    return;
+                u.ctx.save();
+                for (const entry of annotationsForThisStage) {
+                    this.TryToDrawAnnotation(entry, u);
+                }
+                u.ctx.restore();
+            },
             drawAxes: (u) => {
-                const opts = this.options;
-                const annotationsForThisStage = opts.annotations.filter(a => a.drawStage == "afterAxes");
+                const annotationsForThisStage = this.options.annotations.filter(a => a.drawStage == "afterAxes");
                 if (annotationsForThisStage.length == 0)
                     return;
                 u.ctx.save();
@@ -76,8 +85,17 @@ export class AnnotationsPlugin {
                 u.ctx.restore();
             },
             drawSeries: (u, seriesIdx) => {
-                const opts = this.options;
-                const annotationsForThisStage = opts.annotations.filter(a => a.drawStage == "afterDatasets" || a.drawStage == null);
+                const annotationsForThisStage = this.options.annotations.filter(a => a.drawStage == "afterDatasets" || a.drawStage == null);
+                if (annotationsForThisStage.length == 0)
+                    return;
+                u.ctx.save();
+                for (const entry of annotationsForThisStage) {
+                    this.TryToDrawAnnotation(entry, u);
+                }
+                u.ctx.restore();
+            },
+            draw: (u) => {
+                const annotationsForThisStage = this.options.annotations.filter(a => a.drawStage == "afterAll");
                 if (annotationsForThisStage.length == 0)
                     return;
                 u.ctx.save();

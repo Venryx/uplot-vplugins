@@ -25,7 +25,7 @@ export type PositionIndicator = XOR<{
 }>;
 export type SizeIndicator = PositionIndicator; // they're compatible
 
-export type DrawStage = "afterAxes" | "afterDatasets"; // based on uPlot's hook stages (draw[X] -> after[X])
+export type DrawStage = "afterClear" | "afterAxes" | "afterDatasets" | "afterAll"; // based on uPlot's hook stages (draw[X] -> after[X])
 
 /** See details here: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/globalCompositeOperation */
 export type DrawType =
@@ -176,11 +176,18 @@ export class AnnotationsPlugin implements uPlot.Plugin {
 	options: AnnotationsOptions;
 
 	hooks: uPlot.Hooks.Defs = {
-		drawAxes: (u: uPlot)=>{
-			const opts = this.options;
-			const annotationsForThisStage = opts.annotations.filter(a=>a.drawStage == "afterAxes");
+		drawClear: (u: uPlot)=>{
+			const annotationsForThisStage = this.options.annotations.filter(a=>a.drawStage == "afterClear");
 			if (annotationsForThisStage.length == 0) return;
-
+			u.ctx.save();
+			for (const entry of annotationsForThisStage) {
+				this.TryToDrawAnnotation(entry, u);
+			}
+			u.ctx.restore();
+		},
+		drawAxes: (u: uPlot)=>{
+			const annotationsForThisStage = this.options.annotations.filter(a=>a.drawStage == "afterAxes");
+			if (annotationsForThisStage.length == 0) return;
 			u.ctx.save();
 			for (const entry of annotationsForThisStage) {
 				this.TryToDrawAnnotation(entry, u);
@@ -188,10 +195,17 @@ export class AnnotationsPlugin implements uPlot.Plugin {
 			u.ctx.restore();
 		},
 		drawSeries: (u: uPlot, seriesIdx: number)=>{
-			const opts = this.options;
-			const annotationsForThisStage = opts.annotations.filter(a=>a.drawStage == "afterDatasets" || a.drawStage == null);
+			const annotationsForThisStage = this.options.annotations.filter(a=>a.drawStage == "afterDatasets" || a.drawStage == null);
 			if (annotationsForThisStage.length == 0) return;
-
+			u.ctx.save();
+			for (const entry of annotationsForThisStage) {
+				this.TryToDrawAnnotation(entry, u);
+			}
+			u.ctx.restore();
+		},
+		draw: (u: uPlot)=>{
+			const annotationsForThisStage = this.options.annotations.filter(a=>a.drawStage == "afterAll");
+			if (annotationsForThisStage.length == 0) return;
 			u.ctx.save();
 			for (const entry of annotationsForThisStage) {
 				this.TryToDrawAnnotation(entry, u);
