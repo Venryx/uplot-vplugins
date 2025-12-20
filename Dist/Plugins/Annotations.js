@@ -85,7 +85,7 @@ export class AnnotationsPlugin {
                 u.ctx.restore();
             },
             drawSeries: (u, seriesIdx) => {
-                const annotationsForThisStage = this.options.annotations.filter(a => a.drawStage == "afterDatasets" || a.drawStage == null);
+                const annotationsForThisStage = this.options.annotations.filter(a => a.drawStage == "afterDatasets");
                 if (annotationsForThisStage.length == 0)
                     return;
                 u.ctx.save();
@@ -95,7 +95,7 @@ export class AnnotationsPlugin {
                 u.ctx.restore();
             },
             draw: (u) => {
-                const annotationsForThisStage = this.options.annotations.filter(a => a.drawStage == "afterAll");
+                const annotationsForThisStage = this.options.annotations.filter(a => a.drawStage == "afterAll" || a.drawStage == null);
                 if (annotationsForThisStage.length == 0)
                     return;
                 u.ctx.save();

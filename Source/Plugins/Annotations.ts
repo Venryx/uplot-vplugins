@@ -58,6 +58,7 @@ export type DrawType =
 
 //export type AnnotationType = "box"
 export type Annotation = {
+	/** Default (if null) is "afterAll". Caution: "afterSeries" will get called multiple times per chart-draw, if there are multiple series. */
 	drawStage?: DrawStage;
 	drawType?: DrawType;
 	shouldRender?: (info: {chart: uPlot})=>boolean;
@@ -195,7 +196,7 @@ export class AnnotationsPlugin implements uPlot.Plugin {
 			u.ctx.restore();
 		},
 		drawSeries: (u: uPlot, seriesIdx: number)=>{
-			const annotationsForThisStage = this.options.annotations.filter(a=>a.drawStage == "afterDatasets" || a.drawStage == null);
+			const annotationsForThisStage = this.options.annotations.filter(a=>a.drawStage == "afterDatasets");
 			if (annotationsForThisStage.length == 0) return;
 			u.ctx.save();
 			for (const entry of annotationsForThisStage) {
@@ -204,7 +205,7 @@ export class AnnotationsPlugin implements uPlot.Plugin {
 			u.ctx.restore();
 		},
 		draw: (u: uPlot)=>{
-			const annotationsForThisStage = this.options.annotations.filter(a=>a.drawStage == "afterAll");
+			const annotationsForThisStage = this.options.annotations.filter(a=>a.drawStage == "afterAll" || a.drawStage == null);
 			if (annotationsForThisStage.length == 0) return;
 			u.ctx.save();
 			for (const entry of annotationsForThisStage) {
