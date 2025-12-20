@@ -18,9 +18,11 @@ export type PositionIndicator = XOR<{
     finalize?: FinalizeOp;
 }>;
 export type SizeIndicator = PositionIndicator;
+export type DrawStage = "afterAxes" | "afterDatasets";
 /** See details here: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/globalCompositeOperation */
 export type DrawType = "source-over" | "source-in" | "source-out" | "source-atop" | "destination-over" | "destination-in" | "destination-out" | "destination-atop" | "lighter" | "copy" | "xor" | "multiply" | "screen" | "overlay" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hard-light" | "soft-light" | "difference" | "exclusion" | "hue" | "saturation" | "color" | "luminosity";
 export type Annotation = {
+    drawStage?: DrawStage;
     drawType?: DrawType;
     shouldRender?: (info: {
         chart: uPlot;
@@ -85,5 +87,6 @@ export declare class AnnotationsPlugin implements uPlot.Plugin {
     constructor(options: ConstructorParameters<typeof AnnotationsOptions>[0]);
     options: AnnotationsOptions;
     hooks: uPlot.Hooks.Defs;
+    TryToDrawAnnotation(entry: Annotation, chart: uPlot): void;
 }
 export {};
