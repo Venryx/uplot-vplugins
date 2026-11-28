@@ -4,17 +4,17 @@ import {PartialBy} from "../Utils/General.js";
 
 export type PanAndZoomOptions_Init = ConstructorParameters<typeof PanAndZoomOptions>[0];
 export class PanAndZoomOptions {
-	constructor(data?: PartialBy<PanAndZoomOptions, "pan_mouseButtons" | "zoomFactor_x" | "zoomFactor_y" | "clamp">) {
+	constructor(data: PartialBy<PanAndZoomOptions, "pan_mouseButtons" | "zoomFactor_x" | "zoomFactor_y" | "clamp">) {
 		Object.assign(this, data);
 	}
 	
 	// options that must be user-provided
-	xMin: number;
-	xMax: number;
-	xRangeMax: number|null;
-	yMin: number;
-	yMax: number;
-	yRangeMax: number|null;
+	xMin!: number;
+	xMax!: number;
+	xRangeMax?: number|null;
+	yMin!: number;
+	yMax!: number;
+	yRangeMax?: number|null;
 
 	// options that user doesn't need to provide, but can override
 	pan_mouseButtons = [1]; // middle mouse button

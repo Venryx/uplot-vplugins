@@ -3,7 +3,7 @@
 		"rootDir": "Source",
 		//"sourceMap": true, // commented; doesn't work currently, so keeping Dist folder cleaner
 		"module": "ES2015",
-		"moduleResolution": "node",
+		"moduleResolution": "bundler", // "node"/node10 was removed in TS 7; this package is consumed by bundlers (and as raw ESM)
 		"target": "ES2017",
 		"jsx": "react",
 		"noImplicitAny": false,

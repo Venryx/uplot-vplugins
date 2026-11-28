@@ -2,13 +2,13 @@ import uPlot from "uplot";
 import { PartialBy } from "../Utils/General.js";
 export type PanAndZoomOptions_Init = ConstructorParameters<typeof PanAndZoomOptions>[0];
 export declare class PanAndZoomOptions {
-    constructor(data?: PartialBy<PanAndZoomOptions, "pan_mouseButtons" | "zoomFactor_x" | "zoomFactor_y" | "clamp">);
+    constructor(data: PartialBy<PanAndZoomOptions, "pan_mouseButtons" | "zoomFactor_x" | "zoomFactor_y" | "clamp">);
     xMin: number;
     xMax: number;
-    xRangeMax: number | null;
+    xRangeMax?: number | null;
     yMin: number;
     yMax: number;
-    yRangeMax: number | null;
+    yRangeMax?: number | null;
     pan_mouseButtons: number[];
     zoomFactor_x: number;
     zoomFactor_y: number;

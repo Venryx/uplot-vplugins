@@ -6,6 +6,12 @@ type Without<T, U> = { [P in Exclude<keyof T, keyof U>]?: never };
 /** get the XOR type which could make 2 types exclude each other */
 export type XOR<T, U> = T | U extends object ? (Without<T, U> & U) | (Without<U, T> & T) : T | U;
 
+/**
+ * Whether a resolved pixel value is an absolute canvas coordinate ("pos"), or a magnitude such as a
+ * width/height ("size"). Positions get offset by the plot's left/top edge; sizes do not (they have no origin).
+ */
+export type PixelMode = "pos" | "size";
+
 export type FinalizeOp = "floor" | "ceiling" | "round" | ((val: number)=>number) | null;
 export type PositionIndicator = XOR<{
 	//type: "valueOnAxis";
@@ -23,7 +29,16 @@ export type PositionIndicator = XOR<{
 
 	finalize?: FinalizeOp;
 }>;
-export type SizeIndicator = PositionIndicator; // they're compatible
+/**
+ * Indicator for the *magnitude* of a box dimension (rather than an absolute canvas position).
+ * Structurally identical to `PositionIndicator`, but the values are resolved differently (see `PixelMode`):
+ * - `pixel: n` (number) => `n` CSS pixels. (not offset by the plot's left/top edge)
+ * - `pixel: "X%"` => that fraction of the plot area's width/height (`chart.bbox.width`/`height`).
+ * - `value: v` => the pixel-length of `v` axis units; for a linear scale this is the distance between
+ *   axis-values `0` and `v`. (use `value_axis` to pick the scale, same as for positions)
+ * - `pixel_relToFullCanvas` is meaningless for sizes (a size has no origin to be relative to), and is ignored.
+ */
+export type SizeIndicator = PositionIndicator; // structurally the same; the distinction is semantic (it selects the "size" PixelMode)
 
 export type DrawStage = "afterClear" | "afterAxes" | "afterDatasets" | "afterAll"; // based on uPlot's hook stages (draw[X] -> after[X])
 
@@ -120,7 +135,7 @@ export class AnnotationsOptions {
 	annotations = [] as Annotation[];
 }
 
-export function ConvertPosIndicatorToContextPoint(pos: PositionIndicator, chart: uPlot, context: CanvasRenderingContext2D, defaultScaleKey: "x" | "y", defaultFinalize: FinalizeOp) {
+export function ConvertPosIndicatorToContextPoint(pos: PositionIndicator, chart: uPlot, context: CanvasRenderingContext2D, defaultScaleKey: "x" | "y", defaultFinalize: FinalizeOp, mode: PixelMode = "pos") {
 	/*if (typeof pos == "number") {
 		pos = {type: "valueOnAxis", axisKey: defaultScaleKey, value: pos};
 	} else if (typeof pos == "string") {
@@ -133,24 +148,40 @@ export function ConvertPosIndicatorToContextPoint(pos: PositionIndicator, chart:
 		}
 	}*/
 
+	const axisKey = pos.value_axis ?? defaultScaleKey;
+	const canvasPixels = pos.value_toCanvasPixels ?? true;
+
 	let result: number|undefined;
 	if (pos.value != null) {
-		result = chart.valToPos(pos.value, pos.value_axis ?? defaultScaleKey, pos.value_toCanvasPixels ?? true);
+		if (mode == "size") {
+			// a size in axis-units is a *difference* between two axis-values, not an absolute position;
+			// for a linear scale this is the distance between axis-values 0 and pos.value
+			const zeroPos = chart.valToPos(0, axisKey, canvasPixels);
+			const valuePos = chart.valToPos(pos.value, axisKey, canvasPixels);
+			result = Math.abs(valuePos - zeroPos);
+			Assert(Number.isFinite(result), `Size indicator with "value" could not be converted to a pixel-length. (is the "${axisKey}" scale non-linear, eg. a log scale?)`);
+		} else {
+			result = chart.valToPos(pos.value, axisKey, canvasPixels);
+		}
 	} else if (pos.pixel != null) {
 		const {left, top, width, height} = chart.bbox;
+		const start = defaultScaleKey == "x" ? left : top;
+		const length = defaultScaleKey == "x" ? width : height;
+
 		if (typeof pos.pixel == "number") {
-			if (defaultScaleKey == "x") {
-				result = (pos.pixel_relToFullCanvas ? 0 : left) + pos.pixel;
+			if (mode == "size") {
+				// it's a magnitude, so there's no origin/offset to apply (and pixel_relToFullCanvas is meaningless)
+				result = pos.pixel;
 			} else {
-				result = (pos.pixel_relToFullCanvas ? 0 : top) + pos.pixel;
+				result = (pos.pixel_relToFullCanvas ? 0 : start) + pos.pixel;
 			}
 		} else {
 			const percent = Number(pos.pixel.slice(0, -1)) / 100;
-			if (defaultScaleKey == "x") {
-				result = Lerp(left, left + width, percent);
+			if (mode == "size") {
+				// fraction of the plot's extent (not of the full canvas, and not of the plot's start-position)
+				result = Lerp(0, length, percent);
 			} else {
-				//result = Lerp(top + height, top, percent);
-				result = Lerp(top, top + height, percent);
+				result = Lerp(start, start + length, percent);
 			}
 		}
 	} else {
@@ -225,26 +256,43 @@ export class AnnotationsPlugin implements uPlot.Plugin {
 
 		ctx.globalCompositeOperation = entry.drawType ?? "source-over";
 		if (entry.type == "line") {
-			// add "floor" op to position-indicator (if finalize-op unspecified), to ensure that line stays actually one pixel thick
-			if (entry.x && entry.x.finalize === undefined) entry.x.finalize = a=>Math.floor(a);
-			if (entry.y && entry.y.finalize === undefined) entry.y.finalize = a=>Math.floor(a);
+			const lineWidth = entry.lineWidth;
+			// A line's position is its *center* (this matches how canvas centers a stroke on its path), whereas a
+			// box's xMin/yMin is its *edge*; so shift the edge back by half the line-width to keep the line centered
+			// on the requested position. ("ceil"/"floor"-type ops are then applied to the centered edge, so that an
+			// integer lineWidth lands on whole pixels => crisp band, and a 1px line doesn't blur across two halves)
+			// Note: we copy the indicator rather than mutating it, since the caller's object may be shared/memoized across charts.
+			const centerEdge = (indicator: PositionIndicator|undefined)=>(indicator == null ? indicator : {
+				...indicator,
+				finalize: (val: number)=>{
+					const userFinalize = indicator.finalize;
+					let pos: number;
+					if (userFinalize == null || userFinalize == "floor") pos = Math.floor(val);
+					else if (userFinalize == "ceiling") pos = Math.ceil(val);
+					else if (userFinalize == "round") pos = Math.round(val);
+					else pos = userFinalize(val);
+					return Math.round(pos - lineWidth / 2);
+				},
+			});
+			const x = centerEdge(entry.x);
+			const y = centerEdge(entry.y);
 
 			const newEntry: Annotation = E(
 				{
 					type: "box",
 					fillStyle: entry.color,
 				} as const,
-				entry.x != null && {
-					xMin: entry.x,
-					xSize: {pixel: entry.lineWidth},
+				x != null && {
+					xMin: x,
+					xSize: {pixel: lineWidth},
 					yMin: {pixel: "0%"},
 					yMax: {pixel: "100%"},
 				} as const,
-				entry.y != null && {
+				y != null && {
 					xMin: {pixel: "0%"},
 					xMax: {pixel: "100%"},
-					yMin: entry.y,
-					ySize: {pixel: entry.lineWidth},
+					yMin: y,
+					ySize: {pixel: lineWidth},
 				} as const,
 			);
 			entry = newEntry;
@@ -272,14 +320,16 @@ export class AnnotationsPlugin implements uPlot.Plugin {
 
 			//const indexToType = ["min", "max", "size"];
 			const indexToDefaultFinalize = ["floor", "ceiling", "ceiling"] as const;
+			// min/max are absolute canvas positions, whereas size is a magnitude (pixels, not a coordinate)
+			const indexToMode = ["pos", "pos", "size"] as const;
 			const xVals = [entry.xMin, entry.xMax, entry.xSize];
 			Assert(xVals.filter(a=>a != null).length == 2, "Exactly two of these should be specified: xMin, xMax, xSize");
-			const xVals_ctx = xVals.map((val, i)=>(val != null ? ConvertPosIndicatorToContextPoint(val, chart, ctx, "x", indexToDefaultFinalize[i]) : null));
+			const xVals_ctx = xVals.map((val, i)=>(val != null ? ConvertPosIndicatorToContextPoint(val, chart, ctx, "x", indexToDefaultFinalize[i], indexToMode[i]) : null));
 			const xVals_ctx_final = FillMinMaxAndSizeFrom2(xVals_ctx);
 
 			const yVals = [entry.yMin, entry.yMax, entry.ySize];
 			Assert(yVals.filter(a=>a != null).length == 2, "Exactly two of these should be specified: yMin, yMax, ySize");
-			const yVals_ctx = yVals.map((val, i)=>(val != null ? ConvertPosIndicatorToContextPoint(val, chart, ctx, "y", indexToDefaultFinalize[i]) : null));
+			const yVals_ctx = yVals.map((val, i)=>(val != null ? ConvertPosIndicatorToContextPoint(val, chart, ctx, "y", indexToDefaultFinalize[i], indexToMode[i]) : null));
 			const yVals_ctx_final = FillMinMaxAndSizeFrom2(yVals_ctx);
 
 			ctx.fillRect(xVals_ctx_final[0], yVals_ctx_final[0], xVals_ctx_final[2], yVals_ctx_final[2]);
@@ -289,6 +339,7 @@ export class AnnotationsPlugin implements uPlot.Plugin {
 				ctx.lineWidth = entry.lineWidth!;
 				ctx.rect(xVals_ctx_final[0], yVals_ctx_final[0], xVals_ctx_final[2], yVals_ctx_final[2]);
 			}
+			// eslint-disable-next-line
 		} /*else if (entry.type == "line") {
 			ctx.strokeStyle = entry.strokeStyle;
 			ctx.lineWidth = entry.lineWidth;

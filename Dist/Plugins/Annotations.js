@@ -5,7 +5,7 @@ export class AnnotationsOptions {
         Object.assign(this, opts);
     }
 }
-export function ConvertPosIndicatorToContextPoint(pos, chart, context, defaultScaleKey, defaultFinalize) {
+export function ConvertPosIndicatorToContextPoint(pos, chart, context, defaultScaleKey, defaultFinalize, mode = "pos") {
     /*if (typeof pos == "number") {
         pos = {type: "valueOnAxis", axisKey: defaultScaleKey, value: pos};
     } else if (typeof pos == "string") {
@@ -18,28 +18,43 @@ export function ConvertPosIndicatorToContextPoint(pos, chart, context, defaultSc
         }
     }*/
     var _a, _b;
+    const axisKey = (_a = pos.value_axis) !== null && _a !== void 0 ? _a : defaultScaleKey;
+    const canvasPixels = (_b = pos.value_toCanvasPixels) !== null && _b !== void 0 ? _b : true;
     let result;
     if (pos.value != null) {
-        result = chart.valToPos(pos.value, (_a = pos.value_axis) !== null && _a !== void 0 ? _a : defaultScaleKey, (_b = pos.value_toCanvasPixels) !== null && _b !== void 0 ? _b : true);
+        if (mode == "size") {
+            // a size in axis-units is a *difference* between two axis-values, not an absolute position;
+            // for a linear scale this is the distance between axis-values 0 and pos.value
+            const zeroPos = chart.valToPos(0, axisKey, canvasPixels);
+            const valuePos = chart.valToPos(pos.value, axisKey, canvasPixels);
+            result = Math.abs(valuePos - zeroPos);
+            Assert(Number.isFinite(result), `Size indicator with "value" could not be converted to a pixel-length. (is the "${axisKey}" scale non-linear, eg. a log scale?)`);
+        }
+        else {
+            result = chart.valToPos(pos.value, axisKey, canvasPixels);
+        }
     }
     else if (pos.pixel != null) {
         const { left, top, width, height } = chart.bbox;
+        const start = defaultScaleKey == "x" ? left : top;
+        const length = defaultScaleKey == "x" ? width : height;
         if (typeof pos.pixel == "number") {
-            if (defaultScaleKey == "x") {
-                result = (pos.pixel_relToFullCanvas ? 0 : left) + pos.pixel;
+            if (mode == "size") {
+                // it's a magnitude, so there's no origin/offset to apply (and pixel_relToFullCanvas is meaningless)
+                result = pos.pixel;
             }
             else {
-                result = (pos.pixel_relToFullCanvas ? 0 : top) + pos.pixel;
+                result = (pos.pixel_relToFullCanvas ? 0 : start) + pos.pixel;
             }
         }
         else {
             const percent = Number(pos.pixel.slice(0, -1)) / 100;
-            if (defaultScaleKey == "x") {
-                result = Lerp(left, left + width, percent);
+            if (mode == "size") {
+                // fraction of the plot's extent (not of the full canvas, and not of the plot's start-position)
+                result = Lerp(0, length, percent);
             }
             else {
-                //result = Lerp(top + height, top, percent);
-                result = Lerp(top, top + height, percent);
+                result = Lerp(start, start + length, percent);
             }
         }
     }
@@ -117,24 +132,40 @@ export class AnnotationsPlugin {
         (_a = entry.preSetup) === null || _a === void 0 ? void 0 : _a.call(entry, { entry, ctx, chart });
         ctx.globalCompositeOperation = (_b = entry.drawType) !== null && _b !== void 0 ? _b : "source-over";
         if (entry.type == "line") {
-            // add "floor" op to position-indicator (if finalize-op unspecified), to ensure that line stays actually one pixel thick
-            if (entry.x && entry.x.finalize === undefined)
-                entry.x.finalize = a => Math.floor(a);
-            if (entry.y && entry.y.finalize === undefined)
-                entry.y.finalize = a => Math.floor(a);
+            const lineWidth = entry.lineWidth;
+            // A line's position is its *center* (this matches how canvas centers a stroke on its path), whereas a
+            // box's xMin/yMin is its *edge*; so shift the edge back by half the line-width to keep the line centered
+            // on the requested position. ("ceil"/"floor"-type ops are then applied to the centered edge, so that an
+            // integer lineWidth lands on whole pixels => crisp band, and a 1px line doesn't blur across two halves)
+            // Note: we copy the indicator rather than mutating it, since the caller's object may be shared/memoized across charts.
+            const centerEdge = (indicator) => (indicator == null ? indicator : Object.assign(Object.assign({}, indicator), { finalize: (val) => {
+                    const userFinalize = indicator.finalize;
+                    let pos;
+                    if (userFinalize == null || userFinalize == "floor")
+                        pos = Math.floor(val);
+                    else if (userFinalize == "ceiling")
+                        pos = Math.ceil(val);
+                    else if (userFinalize == "round")
+                        pos = Math.round(val);
+                    else
+                        pos = userFinalize(val);
+                    return Math.round(pos - lineWidth / 2);
+                } }));
+            const x = centerEdge(entry.x);
+            const y = centerEdge(entry.y);
             const newEntry = E({
                 type: "box",
                 fillStyle: entry.color,
-            }, entry.x != null && {
-                xMin: entry.x,
-                xSize: { pixel: entry.lineWidth },
+            }, x != null && {
+                xMin: x,
+                xSize: { pixel: lineWidth },
                 yMin: { pixel: "0%" },
                 yMax: { pixel: "100%" },
-            }, entry.y != null && {
+            }, y != null && {
                 xMin: { pixel: "0%" },
                 xMax: { pixel: "100%" },
-                yMin: entry.y,
-                ySize: { pixel: entry.lineWidth },
+                yMin: y,
+                ySize: { pixel: lineWidth },
             });
             entry = newEntry;
         }
@@ -159,13 +190,15 @@ export class AnnotationsPlugin {
             }
             //const indexToType = ["min", "max", "size"];
             const indexToDefaultFinalize = ["floor", "ceiling", "ceiling"];
+            // min/max are absolute canvas positions, whereas size is a magnitude (pixels, not a coordinate)
+            const indexToMode = ["pos", "pos", "size"];
             const xVals = [entry.xMin, entry.xMax, entry.xSize];
             Assert(xVals.filter(a => a != null).length == 2, "Exactly two of these should be specified: xMin, xMax, xSize");
-            const xVals_ctx = xVals.map((val, i) => (val != null ? ConvertPosIndicatorToContextPoint(val, chart, ctx, "x", indexToDefaultFinalize[i]) : null));
+            const xVals_ctx = xVals.map((val, i) => (val != null ? ConvertPosIndicatorToContextPoint(val, chart, ctx, "x", indexToDefaultFinalize[i], indexToMode[i]) : null));
             const xVals_ctx_final = FillMinMaxAndSizeFrom2(xVals_ctx);
             const yVals = [entry.yMin, entry.yMax, entry.ySize];
             Assert(yVals.filter(a => a != null).length == 2, "Exactly two of these should be specified: yMin, yMax, ySize");
-            const yVals_ctx = yVals.map((val, i) => (val != null ? ConvertPosIndicatorToContextPoint(val, chart, ctx, "y", indexToDefaultFinalize[i]) : null));
+            const yVals_ctx = yVals.map((val, i) => (val != null ? ConvertPosIndicatorToContextPoint(val, chart, ctx, "y", indexToDefaultFinalize[i], indexToMode[i]) : null));
             const yVals_ctx_final = FillMinMaxAndSizeFrom2(yVals_ctx);
             ctx.fillRect(xVals_ctx_final[0], yVals_ctx_final[0], xVals_ctx_final[2], yVals_ctx_final[2]);
             if (entry.lineWidth > 0) {
@@ -173,6 +206,7 @@ export class AnnotationsPlugin {
                 ctx.lineWidth = entry.lineWidth;
                 ctx.rect(xVals_ctx_final[0], yVals_ctx_final[0], xVals_ctx_final[2], yVals_ctx_final[2]);
             }
+            // eslint-disable-next-line
         } /*else if (entry.type == "line") {
             ctx.strokeStyle = entry.strokeStyle;
             ctx.lineWidth = entry.lineWidth;

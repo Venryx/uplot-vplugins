@@ -5,6 +5,11 @@ type Without<T, U> = {
 };
 /** get the XOR type which could make 2 types exclude each other */
 export type XOR<T, U> = T | U extends object ? (Without<T, U> & U) | (Without<U, T> & T) : T | U;
+/**
+ * Whether a resolved pixel value is an absolute canvas coordinate ("pos"), or a magnitude such as a
+ * width/height ("size"). Positions get offset by the plot's left/top edge; sizes do not (they have no origin).
+ */
+export type PixelMode = "pos" | "size";
 export type FinalizeOp = "floor" | "ceiling" | "round" | ((val: number) => number) | null;
 export type PositionIndicator = XOR<{
     value: number;
@@ -17,6 +22,15 @@ export type PositionIndicator = XOR<{
     pixel_relToFullCanvas?: boolean;
     finalize?: FinalizeOp;
 }>;
+/**
+ * Indicator for the *magnitude* of a box dimension (rather than an absolute canvas position).
+ * Structurally identical to `PositionIndicator`, but the values are resolved differently (see `PixelMode`):
+ * - `pixel: n` (number) => `n` CSS pixels. (not offset by the plot's left/top edge)
+ * - `pixel: "X%"` => that fraction of the plot area's width/height (`chart.bbox.width`/`height`).
+ * - `value: v` => the pixel-length of `v` axis units; for a linear scale this is the distance between
+ *   axis-values `0` and `v`. (use `value_axis` to pick the scale, same as for positions)
+ * - `pixel_relToFullCanvas` is meaningless for sizes (a size has no origin to be relative to), and is ignored.
+ */
 export type SizeIndicator = PositionIndicator;
 export type DrawStage = "afterClear" | "afterAxes" | "afterDatasets" | "afterAll";
 /** See details here: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/globalCompositeOperation */
@@ -83,7 +97,7 @@ export declare class AnnotationsOptions {
     constructor(opts?: Partial<AnnotationsOptions>);
     annotations: Annotation[];
 }
-export declare function ConvertPosIndicatorToContextPoint(pos: PositionIndicator, chart: uPlot, context: CanvasRenderingContext2D, defaultScaleKey: "x" | "y", defaultFinalize: FinalizeOp): number;
+export declare function ConvertPosIndicatorToContextPoint(pos: PositionIndicator, chart: uPlot, context: CanvasRenderingContext2D, defaultScaleKey: "x" | "y", defaultFinalize: FinalizeOp, mode?: PixelMode): number;
 export declare class AnnotationsPlugin implements uPlot.Plugin {
     constructor(options: ConstructorParameters<typeof AnnotationsOptions>[0]);
     options: AnnotationsOptions;
