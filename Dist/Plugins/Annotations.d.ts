@@ -33,6 +33,19 @@ export type PositionIndicator = XOR<{
  */
 export type SizeIndicator = PositionIndicator;
 export type DrawStage = "afterClear" | "afterAxes" | "afterDatasets" | "afterAll";
+/**
+ * Where a box annotation's outline sits, relative to the box's own edges.
+ * - `"inside"` (default): the stroke lies entirely inside the box's edges, so the annotation's *visible* extent is exactly
+ *   the region that was requested. This matches how `ctx.fillRect` treats the same rect (a fill has no alignment option),
+ *   and how a CSS border on a `border-box` behaves; it also means the highlight's pixel edges line up precisely with
+ *   `xMin`/`xMax`/`yMin`/`yMax`, which matters when the box is being used as a range indicator.
+ * - `"center"`: half the stroke is inside the box, half outside. This is the canvas/SVG standard for strokes, but the
+ *   outline then overhangs the requested region by `lineWidth / 2` on each side.
+ * - `"outside"`: the stroke lies entirely outside the box's edges. (the fill is not grown; only the outline is)
+ * Note: drawing is clipped to the plot area (the whole plot surface, not the annotation's own region), so an `"outside"`
+ * stroke on a box that touches the plot's outer edge gets cut in half along that edge.
+ */
+export type StrokeAlign = "center" | "inside" | "outside";
 /** See details here: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/globalCompositeOperation */
 export type DrawType = "source-over" | "source-in" | "source-out" | "source-atop" | "destination-over" | "destination-in" | "destination-out" | "destination-atop" | "lighter" | "copy" | "xor" | "multiply" | "screen" | "overlay" | "darken" | "lighten" | "color-dodge" | "color-burn" | "hard-light" | "soft-light" | "difference" | "exclusion" | "hue" | "saturation" | "color" | "luminosity";
 export type Annotation = {
@@ -74,6 +87,8 @@ export type Annotation = {
     fillStyle: typeof CanvasRenderingContext2D.prototype.fillStyle;
     strokeStyle?: typeof CanvasRenderingContext2D.prototype.strokeStyle;
     lineWidth?: number;
+    /** Where the outline sits relative to the box's edges. Defaults to "inside". (no outline is drawn if strokeStyle is unset) */
+    strokeAlign?: StrokeAlign;
 }>, {
     type: "line";
     x?: PositionIndicator;

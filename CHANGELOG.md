@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.17
+
+### Added
+* New `strokeAlign?: "center" | "inside" | "outside"` field on `type: "box"` annotations, controlling where the box's outline sits relative to the box's own edges:
+  * `"inside"` (**default**): the stroke lies entirely inside the box's edges, so the annotation's *visible* extent is exactly the region that was requested. This matches how `ctx.fillRect` treats the same rect (a fill has no alignment option) and how a CSS border on a `border-box` behaves, and it keeps the highlight's pixel edges aligned with `xMin`/`xMax`/`yMin`/`yMax` — which is what you want when the box is being used as a range indicator.
+  * `"center"`: half the stroke is inside the box, half outside. This is the canvas/SVG standard for strokes, but the outline then overhangs the requested region by `lineWidth / 2` on each side.
+  * `"outside"`: the stroke lies entirely outside the box's edges.
+
+  Note that drawing is clipped to the plot area (the whole plot surface, not the annotation's own region), so an `"outside"` stroke on a box that touches the plot's outer edge gets cut in half along that edge.
+
+### Fixed
+* **A box annotation's `strokeStyle`/`lineWidth` now actually draw an outline.** Previously the box's rect was added to the canvas path but never `stroke()`d, so those two fields had no visible effect at all. (if you were working around this by calling `ctx.stroke()` from a `preDraw`/`postDraw` hook, remove that — it will now draw a second, doubled outline)
+
 ## 0.0.16
 
 ### Fixed

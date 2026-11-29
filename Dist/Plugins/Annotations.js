@@ -123,7 +123,7 @@ export class AnnotationsPlugin {
         this.options = new AnnotationsOptions(options);
     }
     TryToDrawAnnotation(entry, chart) {
-        var _a, _b, _c, _d, _e;
+        var _a, _b, _c, _d, _e, _f, _g;
         const { ctx } = chart;
         const { left, top, width, height } = chart.bbox;
         const shouldRenderInfo = { chart };
@@ -200,11 +200,27 @@ export class AnnotationsPlugin {
             Assert(yVals.filter(a => a != null).length == 2, "Exactly two of these should be specified: yMin, yMax, ySize");
             const yVals_ctx = yVals.map((val, i) => (val != null ? ConvertPosIndicatorToContextPoint(val, chart, ctx, "y", indexToDefaultFinalize[i], indexToMode[i]) : null));
             const yVals_ctx_final = FillMinMaxAndSizeFrom2(yVals_ctx);
-            ctx.fillRect(xVals_ctx_final[0], yVals_ctx_final[0], xVals_ctx_final[2], yVals_ctx_final[2]);
-            if (entry.lineWidth > 0) {
+            const boxX = xVals_ctx_final[0];
+            const boxY = yVals_ctx_final[0];
+            const boxWidth = xVals_ctx_final[2];
+            const boxHeight = yVals_ctx_final[2];
+            ctx.fillRect(boxX, boxY, boxWidth, boxHeight);
+            const strokeLineWidth = (_d = entry.lineWidth) !== null && _d !== void 0 ? _d : 0;
+            if (strokeLineWidth > 0 && entry.strokeStyle != null) {
                 ctx.strokeStyle = entry.strokeStyle;
-                ctx.lineWidth = entry.lineWidth;
-                ctx.rect(xVals_ctx_final[0], yVals_ctx_final[0], xVals_ctx_final[2], yVals_ctx_final[2]);
+                ctx.lineWidth = strokeLineWidth;
+                // canvas centers a stroke on its path, so to get an inside/outside outline we shift the path inward/outward
+                // by half the line-width; for an odd line-width that also lands the path on a half-pixel boundary, which is
+                // exactly what keeps an axis-aligned stroke crisp, so no additional rounding is applied
+                // (default "inside": keeps the annotation's visible extent equal to the requested region, same as the fill)
+                const strokeAlign = (_e = entry.strokeAlign) !== null && _e !== void 0 ? _e : "inside";
+                const shift = strokeAlign == "inside" ? strokeLineWidth / 2
+                    : strokeAlign == "outside" ? -strokeLineWidth / 2
+                        : 0;
+                ctx.beginPath(); // (start a fresh path, so the clip-rect added above isn't stroked as well)
+                // (the size changes by a full line-width, since the shift applies at *both* edges)
+                ctx.rect(boxX + shift, boxY + shift, Math.max(0, boxWidth - shift * 2), Math.max(0, boxHeight - shift * 2));
+                ctx.stroke();
             }
             // eslint-disable-next-line
         } /*else if (entry.type == "line") {
@@ -226,11 +242,11 @@ export class AnnotationsPlugin {
                 ctx.strokeStyle = entry.strokeStyle;
             if (entry.lineWidth)
                 ctx.lineWidth = entry.lineWidth;
-            ctx.textAlign = (_d = entry.textAlign) !== null && _d !== void 0 ? _d : "center";
+            ctx.textAlign = (_f = entry.textAlign) !== null && _f !== void 0 ? _f : "center";
             if (entry.font)
                 ctx.font = entry.font;
             ctx.fillText(entry.text, x, y);
         }
-        (_e = entry.postDraw) === null || _e === void 0 ? void 0 : _e.call(entry, { entry, ctx, chart });
+        (_g = entry.postDraw) === null || _g === void 0 ? void 0 : _g.call(entry, { entry, ctx, chart });
     }
 }

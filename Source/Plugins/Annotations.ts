@@ -42,6 +42,20 @@ export type SizeIndicator = PositionIndicator; // structurally the same; the dis
 
 export type DrawStage = "afterClear" | "afterAxes" | "afterDatasets" | "afterAll"; // based on uPlot's hook stages (draw[X] -> after[X])
 
+/**
+ * Where a box annotation's outline sits, relative to the box's own edges.
+ * - `"inside"` (default): the stroke lies entirely inside the box's edges, so the annotation's *visible* extent is exactly
+ *   the region that was requested. This matches how `ctx.fillRect` treats the same rect (a fill has no alignment option),
+ *   and how a CSS border on a `border-box` behaves; it also means the highlight's pixel edges line up precisely with
+ *   `xMin`/`xMax`/`yMin`/`yMax`, which matters when the box is being used as a range indicator.
+ * - `"center"`: half the stroke is inside the box, half outside. This is the canvas/SVG standard for strokes, but the
+ *   outline then overhangs the requested region by `lineWidth / 2` on each side.
+ * - `"outside"`: the stroke lies entirely outside the box's edges. (the fill is not grown; only the outline is)
+ * Note: drawing is clipped to the plot area (the whole plot surface, not the annotation's own region), so an `"outside"`
+ * stroke on a box that touches the plot's outer edge gets cut in half along that edge.
+ */
+export type StrokeAlign = "center" | "inside" | "outside";
+
 /** See details here: https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/globalCompositeOperation */
 export type DrawType =
 	"source-over" |
@@ -103,6 +117,8 @@ export type Annotation = {
 			fillStyle: typeof CanvasRenderingContext2D.prototype.fillStyle;
 			strokeStyle?: typeof CanvasRenderingContext2D.prototype.strokeStyle;
 			lineWidth?: number;
+			/** Where the outline sits relative to the box's edges. Defaults to "inside". (no outline is drawn if strokeStyle is unset) */
+			strokeAlign?: StrokeAlign;
 		}
 	>,
 		{
@@ -332,12 +348,31 @@ export class AnnotationsPlugin implements uPlot.Plugin {
 			const yVals_ctx = yVals.map((val, i)=>(val != null ? ConvertPosIndicatorToContextPoint(val, chart, ctx, "y", indexToDefaultFinalize[i], indexToMode[i]) : null));
 			const yVals_ctx_final = FillMinMaxAndSizeFrom2(yVals_ctx);
 
-			ctx.fillRect(xVals_ctx_final[0], yVals_ctx_final[0], xVals_ctx_final[2], yVals_ctx_final[2]);
+			const boxX = xVals_ctx_final[0];
+			const boxY = yVals_ctx_final[0];
+			const boxWidth = xVals_ctx_final[2];
+			const boxHeight = yVals_ctx_final[2];
 
-			if (entry.lineWidth! > 0) {
-				ctx.strokeStyle = entry.strokeStyle!;
-				ctx.lineWidth = entry.lineWidth!;
-				ctx.rect(xVals_ctx_final[0], yVals_ctx_final[0], xVals_ctx_final[2], yVals_ctx_final[2]);
+			ctx.fillRect(boxX, boxY, boxWidth, boxHeight);
+
+			const strokeLineWidth = entry.lineWidth ?? 0;
+			if (strokeLineWidth > 0 && entry.strokeStyle != null) {
+				ctx.strokeStyle = entry.strokeStyle;
+				ctx.lineWidth = strokeLineWidth;
+
+				// canvas centers a stroke on its path, so to get an inside/outside outline we shift the path inward/outward
+				// by half the line-width; for an odd line-width that also lands the path on a half-pixel boundary, which is
+				// exactly what keeps an axis-aligned stroke crisp, so no additional rounding is applied
+				// (default "inside": keeps the annotation's visible extent equal to the requested region, same as the fill)
+				const strokeAlign = entry.strokeAlign ?? "inside";
+				const shift = strokeAlign == "inside" ? strokeLineWidth / 2
+					: strokeAlign == "outside" ? -strokeLineWidth / 2
+					: 0;
+
+				ctx.beginPath(); // (start a fresh path, so the clip-rect added above isn't stroked as well)
+				// (the size changes by a full line-width, since the shift applies at *both* edges)
+				ctx.rect(boxX + shift, boxY + shift, Math.max(0, boxWidth - shift * 2), Math.max(0, boxHeight - shift * 2));
+				ctx.stroke();
 			}
 			// eslint-disable-next-line
 		} /*else if (entry.type == "line") {
